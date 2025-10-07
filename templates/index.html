@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Diagnostic Assistant — Multimodal Image Analysis</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+body, html {
+    font-family: 'Inter', sans-serif;
+    background-color: #f0f4f8;
+    margin: 0;
+    height: 100%;
+}
+.main-card {
+    background-color: #ffffff;
+    border-radius: 1rem;
+    box-shadow: 0 10px 20px -5px rgba(0,0,0,0.1), 0 4px 6px -2px rgba(0,0,0,0.05);
+    width: 90%;
+    max-width: 1400px;
+    min-height: 90vh;
+    padding: 2rem;
+}
+.upload-box {
+    border: 2px dashed #d1d5db;
+    border-radius: 0.5rem;
+    min-height: 250px;
+    cursor: pointer;
+    transition: border-color 0.2s;
+}
+.upload-box:hover { border-color: #9ca3af; }
+.result-box {
+    border: 1px solid #e5e7eb;
+    border-radius: 0.5rem;
+    min-height: 250px;
+    background-color: #fafafa;
+    position: relative;
+}
+.btn-predict { background-color: #10b981; transition: all 0.2s; }
+.btn-predict:hover { background-color: #059669; }
+</style>
+</head>
+<body class="flex items-center justify-center w-full h-screen">
+
+<div class="main-card flex flex-col lg:flex-row gap-10 overflow-auto">
+
+    <!-- Left Column -->
+    <div class="flex-1 flex flex-col">
+        <div class="upload-box flex items-center justify-center p-6 mb-6" id="upload-area">
+            <input type="file" id="image-upload" accept="image/png, image/jpeg" class="hidden">
+            <div id="upload-placeholder" class="text-center text-gray-500">
+                <svg class="mx-auto h-12 w-12 text-gray-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v8" />
+                </svg>
+                <p class="mt-2 text-sm font-medium">
+                    Drag & drop your medical scan here, or click to <span class="text-blue-600 font-semibold hover:text-blue-800">select a file.</span>
+                </p>
+                <p class="text-xs text-gray-400 mt-1">Accepts PNG, JPG only.</p>
+            </div>
+            <img id="image-preview" class="max-h-full max-w-full rounded-lg hidden object-contain" alt="Image Preview">
+        </div>
+
+        <div class="text-sm p-4 bg-yellow-50 border border-yellow-200 rounded-lg flex-1">
+            <p class="font-semibold text-gray-700">_______</p>
+        </div>
+    </div>
+
+    <!-- Right Column -->
+    <div class="flex-1 flex flex-col">
+        <h2 class="text-2xl font-bold text-gray-800 mb-4">Prediction & Visualization</h2>
+
+        <div class="result-box flex flex-col items-center justify-center mb-6 p-4" id="result-box">
+            <p class="text-gray-400 font-medium" id="result-text">No image selected</p>
+            <img id="gradcam-image" class="hidden mt-3 max-h-56 rounded-lg shadow-lg" >
+            <div id="prediction-placeholder" class="mt-3 hidden text-center">
+                <p class="text-lg font-bold text-gray-800">
+                    Detection: <span class="text-red-600 font-extrabold" id="detection-class"></span>
+                </p>
+                <p class="text-sm text-gray-600 mt-1">
+                    Confidence: <span class="font-semibold" id="confidence-score"></span>
+                </p>
+            </div>
+        </div>
+
+        <div class="flex justify-end mt-6 space-x-4">
+            <button id="reset-btn" class="px-6 py-3 border border-gray-300 rounded-lg text-gray-700 font-semibold hover:bg-gray-100 transition-colors">
+                Reset
+            </button>
+            <button id="predict-btn" class="px-6 py-3 rounded-lg text-white font-bold btn-predict shadow-lg">
+                Predict
+            </button>
+        </div>
+    </div>
+
+</div>
+
+<!-- JS -->
+<script>
+const fileInput = document.getElementById('image-upload');
+const uploadArea = document.getElementById('upload-area');
+const preview = document.getElementById('image-preview');
+const placeholder = document.getElementById('upload-placeholder');
+const resetBtn = document.getElementById('reset-btn');
+const predictBtn = document.getElementById('predict-btn');
+const resultText = document.getElementById('result-text');
+const gradcamImg = document.getElementById('gradcam-image');
+const predictionPlaceholder = document.getElementById('prediction-placeholder');
+const detectionClass = document.getElementById('detection-class');
+const confidenceScore = document.getElementById('confidence-score');
+
+uploadArea.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (file) {
+        const reader = new FileReader();
+        reader.onload = () => {
+            preview.src = reader.result;
+            preview.classList.remove('hidden');
+            placeholder.classList.add('hidden');
+            resultText.textContent = 'Ready to predict';
+        };
+        reader.readAsDataURL(file);
+    }
+});
+
+predictBtn.addEventListener('click', async () => {
+    const file = fileInput.files[0];
+    if (!file) return alert("Please upload an image first.");
+
+    resultText.textContent = "Processing...";
+    predictionPlaceholder.classList.add('hidden');
+    gradcamImg.classList.add('hidden');
+
+    const formData = new FormData();
+    formData.append("image", file);
+
+    try {
+        const res = await fetch("/predict", { method: "POST", body: formData });
+        const data = await res.json();
+
+        if (data.error) throw new Error(data.error);
+
+        detectionClass.textContent = data.prediction || "Unknown";
+        confidenceScore.textContent = data.confidence || "N/A";
+        gradcamImg.src = "data:image/png;base64," + data.gradcam;
+        gradcamImg.classList.remove('hidden');
+        predictionPlaceholder.classList.remove('hidden');
+        resultText.textContent = "Prediction complete ✅";
+    } catch (err) {
+        console.error(err);
+        resultText.textContent = "Error: " + err.message;
+    }
+});
+
+resetBtn.addEventListener('click', () => {
+    fileInput.value = '';
+    preview.src = '';
+    preview.classList.add('hidden');
+    placeholder.classList.remove('hidden');
+    resultText.textContent = 'No image selected';
+    predictionPlaceholder.classList.add('hidden');
+    gradcamImg.classList.add('hidden');
+});
+</script>
+
+</body>
+</html>
